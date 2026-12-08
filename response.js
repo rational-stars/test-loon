@@ -100,7 +100,7 @@
     "      var j = readJson(t);",
     "      if (j.err_no === 0) report('success', '签到成功，矿石 +' + ((j.data && j.data.incr_point) || 0));",
     "      else if (j.err_no === 15001) report('already', '今日已签到');",
-    "      else report('fail', j.err_msg || ('接口返回 ' + j.err_no));",
+    "      else report('fail', j.err_msg || ('接口返回 ' + JSON.stringify(j)));",
     "    }).catch(function(e){ report('fail', String(e)); });",
     "  }",
     "  fetch('https://api.juejin.cn/growth_api/v1/get_today_status?aid=2608&spider=0', { credentials: 'include' })",

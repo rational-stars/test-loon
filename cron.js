@@ -128,8 +128,8 @@
       console.log("[juejin] POST status=" + (postRes && postRes.status) + " body=" + snippet(text));
       var j = parseJson(text);
 
-      if (postErr || !text.trim() || !j) {
-        finish("blocked", "接口返回非 JSON（签名风控或登录页）：HTTP " + (postRes && postRes.status) + "，" + snippet(text) + "；当前凭证 " + credInfo() + "；打开掘金首页或签到页可自动补签", true);
+      if (postErr || !text.trim() || !j || j.err_no === undefined) {
+        finish("blocked", "接口返回 " + snippet(text) + "（无 err_no，签名风控）：HTTP " + (postRes && postRes.status) + "；当前凭证 " + credInfo() + "；打开掘金首页或签到页可自动补签", true);
         return;
       }
       if (j.err_no === 0) {
