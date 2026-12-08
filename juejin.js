@@ -1,29 +1,25 @@
-// 掘金签到 Loon 插件：打开 App 签到页抓取 App 请求环境；定时用同一环境签到。
-// 凭证只保存在本机 Loon 持久化存储，不上传，不打印原始 Cookie。
+// 掘金签到 Loon 插件：从 App 任意日常流量抓取请求环境；定时复用该环境签到。
+// 不依赖签到页（进签到页 App 会自动签到），凭证只存本机、不上传、不打印原始 Cookie。
 const settings = {
   baseUrl: "https://api.juejin.cn/growth_api/v1/",
-  statusApi: "get_today_status",
-  statusPath: /^\/growth_api\/v[12]\/get_today_status$/,
-  checkInApi: "check_in",
+  signQuery: "?aid=2608&spider=0",
   profileKey: "juejin.profile.v1",
   title: "掘金签到",
-  aid: "2608",
   timeout: 10000,
 };
 
-// 传输层字段不复用；a_bogus/_signature 是基于时间戳的签名，重放必失效。
-const TRANSIENT_HEADERS = [
+// 传输层字段不复用；时间戳签名由各接口现算，重放必失效。
+const SKIP_HEADERS = [
   "host", "content-length", "accept-encoding", "connection", "cookie",
   "content-type", "accept-charset", "transfer-encoding", "upgrade-insecure-requests",
 ];
-const TRANSIENT_QUERY = ["a_bogus", "_signature", "x-bogus", "_rticket"];
 
 let ended = false;
 
 // 有 $request.url = 抓包分支；否则 = 定时分支。与周成芝插件同一套分流。
 if (typeof $request !== "undefined" && $request && $request.url) {
   try {
-    capture($request, typeof $response !== "undefined" ? $response : null);
+    capture($request);
   } catch (e) {
     log("凭证采集异常：" + (e && e.message ? e.message : e));
   } finally {
@@ -71,6 +67,11 @@ function hasLogin(cookie) {
   return /(?:^|;\s*)(sessionid|sessionid_ss|sid_guard|sid_tt)=/i.test(cookie || "");
 }
 
+function uidFromCookie(cookie) {
+  const m = String(cookie || "").match(/(?:^|;\s*)uid=([^;]+)/i);
+  return m ? m[1] : "";
+}
+
 function normalizeHeaders(headers) {
   const out = {};
   Object.keys(headers || {}).forEach(function (k) {
@@ -82,71 +83,26 @@ function normalizeHeaders(headers) {
 function pickHeaders(headers) {
   const out = {};
   Object.keys(headers || {}).forEach(function (k) {
-    if (TRANSIENT_HEADERS.indexOf(k) >= 0) return;
+    if (SKIP_HEADERS.indexOf(k) >= 0) return;
     out[k] = headers[k];
   });
   return out;
 }
 
-function parseQuery(url) {
-  const q = {};
-  const i = String(url || "").indexOf("?");
-  if (i < 0) return q;
-  String(url).slice(i + 1).split("&").forEach(function (pair) {
-    const p = pair.indexOf("=");
-    if (p < 0) return;
-    try {
-      q[decodeURIComponent(pair.slice(0, p))] = decodeURIComponent(pair.slice(p + 1));
-    } catch (e) { /* ignore */ }
-  });
-  return q;
-}
-
-function pickQuery(query) {
-  const out = {};
-  Object.keys(query || {}).forEach(function (k) {
-    if (TRANSIENT_QUERY.indexOf(k.toLowerCase()) >= 0) return;
-    out[k] = query[k];
-  });
-  return out;
-}
-
-function buildQuery(query) {
-  const parts = [];
-  Object.keys(query || {}).forEach(function (k) {
-    parts.push(encodeURIComponent(k) + "=" + encodeURIComponent(query[k]));
-  });
-  return parts.length ? "?" + parts.join("&") : "";
-}
-
-function capture(request, response) {
+// 从 App 任意 api.juejin.cn 请求抓 Cookie + 请求头模板；不挑接口、不看响应体。
+function capture(request) {
   const url = String(request.url || "");
-  const path = url.split("?")[0];
-  if (!/^https?:\/\/api\.juejin\.cn/.test(url)) return;
-  const apiPath = path.replace(/^https?:\/\/api\.juejin\.cn/, "");
-  if (!settings.statusPath.test(apiPath)) return;
+  if (!/^https?:\/\/api\.juejin\.cn(?:[/?]|$)/.test(url)) return;
 
   const headers = normalizeHeaders(request.headers);
   const cookie = headers.cookie || "";
-  if (!hasLogin(cookie)) {
-    log("忽略非登录态请求");
-    return;
-  }
-  if (response) {
-    const status = Number(response.status || 0);
-    if (!(status >= 200 && status < 300)) return;
-    const payload = parseJson(response.body);
-    if (!payload || payload.err_no !== 0) return;
-  }
+  if (!hasLogin(cookie)) return;
 
-  const query = parseQuery(url);
   const profile = {
     version: 1,
     cookie: cookie,
     headers: pickHeaders(headers),
-    query: pickQuery(query),
-    aid: query.aid || settings.aid,
-    uid: query.uid || "",
+    uid: uidFromCookie(cookie),
     updatedAt: new Date().toISOString(),
   };
 
@@ -160,9 +116,10 @@ function capture(request, response) {
     return;
   }
   if (changed) {
-    notify("已更新本机签到凭证（打开 App 即可，无需手动签到）");
+    notify("已更新本机签到凭证（正常使用掘金 App 即可，无需打开签到页）");
   }
-  log("凭证已保存：cookie长度=" + cookie.length + " headers=" + Object.keys(profile.headers).join(","));
+  log("凭证已保存：uid=" + (profile.uid || "?") + " cookie长度=" + cookie.length +
+    " headers=" + Object.keys(profile.headers).join(","));
 }
 
 function loadProfile() {
@@ -174,14 +131,14 @@ function loadProfile() {
 function signIn() {
   const profile = loadProfile();
   if (!profile) {
-    finish("缺少凭证：请打开掘金 App 签到页获取（无需手动签到）");
+    finish("缺少凭证：正常使用掘金 App 即可自动获取，无需打开签到页");
     return;
   }
-  call(profile, settings.statusApi, "GET", function (error, payload, status, raw) {
+  call(profile, "get_today_status", "GET", function (error, payload, status, raw) {
     if (error) { finish(error + "（HTTP " + status + "，" + snippet(raw) + "）"); return; }
     if (payload.err_no === 403 || payload.err_no === 401 || /登录|失效|未登录/.test(payload.err_msg || "")) {
       $persistentStore.write(undefined, settings.profileKey);
-      finish("凭证已失效，请重新打开掘金 App 更新");
+      finish("凭证已失效，请重新登录掘金 App");
       return;
     }
     if (payload.err_no !== 0) {
@@ -192,7 +149,7 @@ function signIn() {
       finish("今日已签到");
       return;
     }
-    call(profile, settings.checkInApi, "POST", function (e2, p2, s2, raw2) {
+    call(profile, "check_in", "POST", function (e2, p2, s2, raw2) {
       if (e2) { finish(e2 + "（HTTP " + s2 + "，" + snippet(raw2) + "）"); return; }
       if (p2.err_no === 0) {
         finish("签到成功，矿石 +" + ((p2.data && p2.data.incr_point) || 0));
@@ -203,7 +160,7 @@ function signIn() {
         return;
       }
       finish("签到失败：" + (p2.err_msg || p2.err_no) + "；响应 " + snippet(raw2) +
-        "。请明天把「掘金定时签到」的脚本日志发我，便于适配。");
+        "。请把「掘金定时签到」的脚本日志发我，便于适配。");
     });
   });
 }
@@ -212,7 +169,7 @@ function call(profile, api, method, callback) {
   const headers = Object.assign({}, profile.headers || {});
   headers["Cookie"] = profile.cookie;
   if (method === "POST") headers["Content-Type"] = "application/json";
-  const url = settings.baseUrl + api + buildQuery(profile.query);
+  const url = settings.baseUrl + api + settings.signQuery;
   const options = {
     url: url,
     headers: headers,
