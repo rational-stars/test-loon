@@ -71,6 +71,7 @@
   }
 
   var url = $request.url || "";
+  console.log("[juejin] request matched: " + url.slice(0, 160));
   var SIGN_URL = "https://juejin.cn/user/center/signin?from=sign_in_menu_bar";
 
   // 页面注入脚本的回传：拦截假请求并落地结果

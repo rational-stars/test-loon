@@ -54,9 +54,11 @@
   }
 
   var url = $request.url || "";
+  console.log("[juejin] response matched: " + url.slice(0, 160));
 
   // 真实签到接口的返回：手动点击 / 页面注入都会经过这里
   if (/^https?:\/\/api\.juejin\.cn\/growth_api\/v1\/check_in/.test(url)) {
+    console.log("[juejin] watch check_in response");
     try {
       var text = $response.body;
       if (typeof text !== "string") text = String(text || "");
@@ -118,9 +120,11 @@
     var body = $response.body;
     if (typeof body !== "string") body = String(body || "");
     if (!/<html|<!doctype/i.test(body) || body.indexOf("__loon_jj_report__") >= 0) {
+      console.log("[juejin] skip inject: not html or already injected");
       $done({});
       return;
     }
+    console.log("[juejin] injected into page: " + url.slice(0, 160));
     var tag = '<script data-jj-loon="1">\n' + injected + "\n</script>";
     var pos = body.toLowerCase().lastIndexOf("</body>");
     if (pos >= 0) body = body.slice(0, pos) + tag + body.slice(pos);
