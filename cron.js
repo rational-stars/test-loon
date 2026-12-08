@@ -115,7 +115,7 @@
       if (finished) return;
       var text = postData || "";
       if (postErr || !text.trim()) {
-        finish("blocked", "接口返回为空（签名风控），请打开掘金签到页自动补签", true);
+        finish("blocked", "接口返回为空（签名风控），打开掘金首页或签到页即可自动补签，无需点按钮", true);
         return;
       }
       var j = parseJson(text);
