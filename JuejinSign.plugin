@@ -1,5 +1,5 @@
 #!name = 掘金自动签到
-#!desc = 自动捕获/更新掘金凭证，定时签到；接口被签名拦截时，打开签到页由页面 SDK 自动补签
+#!desc = 自动捕获/更新掘金凭证，定时签到；接口被签名拦截时，打开掘金页面由页面 SDK 自动补签
 #!author = rational-stars
 #!homepage = https://juejin.cn/user/center/signin?from=sign_in_menu_bar
 #!system = iOS,iPadOS,tvOS,macOS
@@ -12,13 +12,11 @@
 [Argument]
 signCron = input,"30 8 * * *",type=string,tag=签到时间,desc=5 段 cron：分 时 日 月 周，默认每天 08:30
 notify = switch,true,type=boolean,tag=结果通知,desc=凭证更新与签到结果推送系统通知
-pageSign = switch,true,type=boolean,tag=页面辅助签到,desc=打开掘金签到页时自动完成签到，用于绕过接口签名风控
+pageSign = switch,true,type=boolean,tag=页面辅助签到,desc=关闭后只用接口直连（不依赖动态签名）；开启时打开掘金页面可自动补签
 
 [Script]
-http-request ^https?://api\.juejin\.cn/__loon_jj_report__ script-path=https://raw.githubusercontent.com/rational-stars/test-loon/main/report.js,tag=掘金签到回传,timeout=10,argument=[{notify}]
-http-request ^https?://([a-z0-9-]+\.)?juejin\.cn script-path=https://raw.githubusercontent.com/rational-stars/test-loon/main/capture.js,tag=掘金凭证捕获,timeout=10,argument=[{notify}]
-http-response ^https://juejin\.cn/(user/center/signin)?(\?|$) script-path=https://raw.githubusercontent.com/rational-stars/test-loon/main/inject.js,tag=掘金页面辅助签到,timeout=10,requires-body=true,argument=[{pageSign}]
-http-response ^https?://api\.juejin\.cn/growth_api/v1/check_in script-path=https://raw.githubusercontent.com/rational-stars/test-loon/main/watch.js,tag=掘金签到监测,timeout=10,requires-body=true,argument=[{notify}]
+http-request ^https?://([a-z0-9-]+\.)?juejin\.cn script-path=https://raw.githubusercontent.com/rational-stars/test-loon/main/request.js,tag=掘金请求处理,timeout=10,argument=[{notify}]
+http-response ^https?://(api\.juejin\.cn/growth_api/v1/check_in|juejin\.cn/(user/center/signin)?(\?|$)) script-path=https://raw.githubusercontent.com/rational-stars/test-loon/main/response.js,tag=掘金响应处理,timeout=10,requires-body=true,argument=[{notify},{pageSign}]
 generic script-path=https://raw.githubusercontent.com/rational-stars/test-loon/main/cron.js,tag=掘金立即签到,timeout=120,argument=[{notify}]
 cron {signCron} script-path=https://raw.githubusercontent.com/rational-stars/test-loon/main/cron.js,tag=掘金定时签到,timeout=120,argument=[{notify}]
 

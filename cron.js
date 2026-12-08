@@ -1,4 +1,4 @@
-// 定时签到：读取已捕获的凭证，先查今日状态，再尝试签到；被风控时提示打开签到页补签
+// 定时签到：读取已捕获的凭证，先查今日状态，再尝试签到；被风控时提示打开掘金页面补签
 (function () {
   var SIGN_URL = "https://juejin.cn/user/center/signin?from=sign_in_menu_bar";
   var UA_FALLBACK = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
@@ -39,7 +39,21 @@
   }
 
   function parseJson(text) {
-    try { return JSON.parse(text || ""); } catch (e) { return {}; }
+    try { return JSON.parse(text || ""); } catch (e) { return null; }
+  }
+
+  // 当前凭证指纹：用来确认是不是新账号的 Cookie
+  function credInfo() {
+    var c = $persistentStore.read("jj_cookie") || "";
+    var uid = $persistentStore.read("jj_uid") || "";
+    var m = c.match(/(?:^|;\s*)(?:sessionid|sessionid_ss)=([^;]+)/);
+    var sid = m ? m[1].slice(0, 6) + "..." : "无";
+    return "uid=" + (uid || "?") + " sid=" + sid + " cookie长度=" + c.length;
+  }
+
+  function snippet(text) {
+    var s = String(text || "").replace(/\s+/g, " ").slice(0, 120);
+    return s || "(空)";
   }
 
   function finish(result, msg, notify) {
@@ -53,7 +67,7 @@
       notifyOnce(
         "sign-" + beijingDate() + "-" + result,
         result === "success" ? "掘金签到成功" : "掘金签到未完成",
-        result === "success" ? "矿石已到账" : "需打开签到页补签",
+        result === "success" ? "矿石已到账" : "需打开掘金页面补签",
         msg,
         result === "success" ? "" : SIGN_URL
       );
@@ -76,7 +90,7 @@
 
   var cookie = $persistentStore.read("jj_cookie") || "";
   if (!cookie || !/(?:^|;\s*)(sessionid|sessionid_ss|sid_guard)=([^;]+)/.test(cookie)) {
-    finish("no_credential", "尚未捕获登录凭证：请开启 Loon 后登录掘金并打开签到页", true);
+    finish("no_credential", "尚未捕获登录凭证：请开启 Loon 后登录掘金并打开掘金页面", true);
     return;
   }
 
@@ -88,17 +102,14 @@
   }, function (err, res, data) {
     if (finished) return;
     var status = parseJson(data);
-    if (!err && status.err_no === 0 && status.data === true) {
+    console.log("[juejin] GET status=" + (res && res.status) + " body=" + snippet(data) + " | " + credInfo());
+
+    if (status && status.err_no === 0 && status.data === true) {
       finish("already", "今日已签到", false);
       return;
     }
 
-    var invalid = false;
-    if (status.err_no === 403 || status.err_no === 401 || /登录|失效|未登录/.test(status.err_msg || "")) {
-      invalid = true;
-    }
-
-    if (invalid) {
+    if (status && (status.err_no === 403 || status.err_no === 401 || /登录|失效|未登录/.test(status.err_msg || ""))) {
       $persistentStore.write(undefined, "jj_cookie");
       $persistentStore.write(undefined, "jj_auth_key");
       finish("expired", "凭证已失效，请重新登录掘金以自动更新", true);
@@ -114,17 +125,19 @@
     }, function (postErr, postRes, postData) {
       if (finished) return;
       var text = postData || "";
-      if (postErr || !text.trim()) {
-        finish("blocked", "接口返回为空（签名风控），打开掘金首页或签到页即可自动补签，无需点按钮", true);
+      console.log("[juejin] POST status=" + (postRes && postRes.status) + " body=" + snippet(text));
+      var j = parseJson(text);
+
+      if (postErr || !text.trim() || !j) {
+        finish("blocked", "接口返回非 JSON（签名风控或登录页）：HTTP " + (postRes && postRes.status) + "，" + snippet(text) + "；当前凭证 " + credInfo() + "；打开掘金首页或签到页可自动补签", true);
         return;
       }
-      var j = parseJson(text);
       if (j.err_no === 0) {
         finish("success", "签到成功，矿石 +" + ((j.data && j.data.incr_point) || 0), true);
       } else if (j.err_no === 15001) {
         finish("already", "今日已签到", false);
       } else {
-        finish("fail", j.err_msg || ("接口返回 " + j.err_no), true);
+        finish("fail", (j.err_msg || ("接口返回 " + j.err_no)) + "；当前凭证 " + credInfo(), true);
       }
     });
   });
